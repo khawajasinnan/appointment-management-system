@@ -1,5 +1,7 @@
 # Appointment Management System — DevOps Semester Project
 
+[![CI/CD](https://github.com/khawajasinnan/appointment-management-system/actions/workflows/ci-cd.yml/badge.svg?branch=main)](https://github.com/khawajasinnan/appointment-management-system/actions/workflows/ci-cd.yml)
+
 A 3-tier web application for booking appointments online (users can view free time slots, book, approve, reschedule and cancel), with a full DevOps setup around it: version control, containers, Kubernetes, Terraform and Ansible on AWS, Jenkins and GitHub Actions pipelines, automated UI tests, SonarQube and Trivy security scans, and Prometheus/Grafana monitoring.
 
 | Tier | Technology | Folder |

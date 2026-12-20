@@ -24,7 +24,7 @@ flowchart LR
 
 | Tier | Technology | Container | Port |
 |---|---|---|---|
-| Presentation | Nginx (unprivileged), vanilla HTML/CSS/JS SPA | `appointment-frontend` | 8080 (8443 TLS) |
+| Presentation | Nginx on Alpine (non-root UID 10101), vanilla HTML/CSS/JS SPA | `appointment-frontend` | 8080 (8443 TLS) |
 | Application | Node.js 22, Express 5, JWT, bcrypt, prom-client | `appointment-backend` | 5000 |
 | Data | PostgreSQL 16 | `postgres:16-alpine` | 5432 |
 

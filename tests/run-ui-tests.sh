@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 
 export APP_URL="${APP_URL:-http://localhost:8080}"
 export RESULTS_DIR="${RESULTS_DIR:-$(pwd)/test-results}"
+export PYTHONIOENCODING=utf-8
 export PYTHONPATH="$(pwd)/ui${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "$RESULTS_DIR"
 
@@ -29,7 +30,7 @@ echo "=== Selenium ==="
 (cd ui/selenium && python -m pytest --junitxml="$RESULTS_DIR/selenium-junit.xml") || status=1
 
 echo "=== Pylenium ==="
-(cd ui/pylenium && python -m pytest "${PYLENIUM_ARGS[@]}" --junitxml="$RESULTS_DIR/pylenium-junit.xml") || status=1
+(cd ui/pylenium && python -m pytest -p chrome_binary "${PYLENIUM_ARGS[@]}" --junitxml="$RESULTS_DIR/pylenium-junit.xml") || status=1
 
 if [ "$status" -ne 0 ]; then
   echo "UI tests FAILED"
