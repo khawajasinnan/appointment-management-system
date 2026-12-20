@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 FROM node:22-alpine
+RUN apk upgrade --no-cache
 ENV NODE_ENV=production \
     PORT=5000
 WORKDIR /app

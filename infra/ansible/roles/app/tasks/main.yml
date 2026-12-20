@@ -52,14 +52,14 @@
   when: not tls_cert.stat.exists
   changed_when: true
 
-- name: Certificate is public, private key only readable by the Nginx user (uid 101)
+- name: Certificate is public, private key only readable by the Nginx user (uid 10101)
   ansible.builtin.file:
     path: "{{ item.path }}"
     owner: "{{ item.owner }}"
     mode: "{{ item.mode }}"
   loop:
     - { path: "{{ app_dir }}/certs/tls.crt", owner: "root", mode: "0644" }
-    - { path: "{{ app_dir }}/certs/tls.key", owner: "101", mode: "0400" }
+    - { path: "{{ app_dir }}/certs/tls.key", owner: "10101", mode: "0400" }
 
 - name: Install the deployment script used by the CI/CD pipelines
   ansible.builtin.template:
