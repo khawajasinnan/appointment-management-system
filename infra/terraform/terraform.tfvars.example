@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and adjust.
+aws_region   = "us-east-1"
+project_name = "appointment-system"
+
+# Your public IP (curl https://checkip.amazonaws.com) - restricts SSH and admin UIs.
+admin_cidr = "0.0.0.0/0"
+
+app_instance_type        = "t3.small"
+jenkins_instance_type    = "t3.large"
+monitoring_instance_type = "t3.small"
+
+# Optional ECS Fargate deployment
+enable_ecs     = false
+dockerhub_user = "your-dockerhub-user"
+image_tag      = "latest"
+# AWS Academy / Learner Lab cannot create IAM roles - use the existing LabRole:
+# ecs_execution_role_arn = "arn:aws:iam::<account-id>:role/LabRole"

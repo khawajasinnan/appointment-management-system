@@ -1,0 +1,169 @@
+// CI/CD pipeline for the Appointment Management System.
+// Runs on every branch (multibranch job created by Ansible + JCasC):
+//   checkout -> unit tests -> SonarQube -> build images -> Trivy -> UI tests
+//   -> (main only) push to Docker Hub -> deploy to EC2 -> smoke test
+// Any failing stage stops the pipeline.
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    timeout(time: 60, unit: 'MINUTES')
+    buildDiscarder(logRotator(numToKeepStr: '15'))
+    disableConcurrentBuilds()
+  }
+
+  environment {
+    BACKEND_IMAGE  = "${env.DOCKERHUB_USER}/appointment-backend"
+    FRONTEND_IMAGE = "${env.DOCKERHUB_USER}/appointment-frontend"
+    TESTS_IMAGE    = 'appointment-ui-tests'
+  }
+
+  stages {
+    stage('Checkout') {
+      steps {
+        checkout scm
+        script {
+          env.IMAGE_TAG = sh(script: 'git rev-parse --short=7 HEAD', returnStdout: true).trim()
+          // Unique compose project, network and ports per executor so parallel builds never collide.
+          def executor = Integer.parseInt(env.EXECUTOR_NUMBER ?: '0')
+          env.CI_PROJECT    = "ci-exec${executor}"
+          env.APP_NETWORK   = "ci-exec${executor}-net"
+          env.FRONTEND_PORT = "${18080 + executor}"
+          env.BACKEND_PORT  = "${15000 + executor}"
+        }
+        echo "Branch ${env.BRANCH_NAME}, image tag ${env.IMAGE_TAG}"
+        sh 'mkdir -p reports test-results'
+      }
+    }
+
+    stage('Backend lint & unit tests') {
+      steps {
+        sh '''
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$WORKSPACE/backend:/app" -w /app node:22-alpine \
+            sh -c "npm ci --no-audit --no-fund && npm run lint && npm test"
+        '''
+      }
+      post {
+        always {
+          junit allowEmptyResults: true, testResults: 'backend/reports/*.xml'
+        }
+      }
+    }
+
+    stage('SonarQube analysis') {
+      steps {
+        withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+          // sonar.qualitygate.wait=true makes the scanner fail when the Quality Gate fails.
+          sh '''
+            docker run --rm --network host -u "$(id -u):$(id -g)" \
+              -e SONAR_HOST_URL="$SONAR_HOST_URL" -e SONAR_TOKEN="$SONAR_TOKEN" \
+              -e SONAR_USER_HOME=/usr/src/.sonar \
+              -v "$WORKSPACE:/usr/src" sonarsource/sonar-scanner-cli \
+              -Dsonar.projectVersion="$IMAGE_TAG" \
+              -Dsonar.qualitygate.wait=true \
+              -Dsonar.qualitygate.timeout=300
+          '''
+        }
+      }
+    }
+
+    stage('Build Docker images') {
+      steps {
+        sh '''
+          docker build -t "$BACKEND_IMAGE:$IMAGE_TAG" -t "$BACKEND_IMAGE:latest" backend
+          docker build -t "$FRONTEND_IMAGE:$IMAGE_TAG" -t "$FRONTEND_IMAGE:latest" frontend
+          docker build -t "$TESTS_IMAGE:$IMAGE_TAG" tests
+        '''
+      }
+    }
+
+    stage('Trivy security scan') {
+      steps {
+        sh '''
+          for img in "$BACKEND_IMAGE:$IMAGE_TAG" "$FRONTEND_IMAGE:$IMAGE_TAG"; do
+            name=$(echo "$img" | sed 's#.*/##; s#:.*##')
+            # Full report (HIGH + CRITICAL) kept as a build artifact
+            trivy image --no-progress --severity HIGH,CRITICAL --format table -o "reports/trivy-$name.txt" "$img"
+            # Gate: fail the build on fixable CRITICAL vulnerabilities
+            trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 "$img"
+          done
+          # Misconfiguration scan of Dockerfiles, Kubernetes and Terraform (report only)
+          trivy config --severity HIGH,CRITICAL -o reports/trivy-iac.txt . || true
+          # Secret scan of the repository (fails on leaked credentials)
+          trivy fs --scanners secret --exit-code 1 --skip-dirs infra/ansible/keys --skip-dirs backend/node_modules -o reports/trivy-secrets.txt .
+        '''
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'reports/trivy-*.txt', allowEmptyArchive: true
+        }
+      }
+    }
+
+    stage('UI tests (Selenium, Playwright, Pylenium)') {
+      steps {
+        sh '''
+          docker compose -p "$CI_PROJECT" up -d --no-build --wait --wait-timeout 180
+          docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e APP_URL="http://localhost:$FRONTEND_PORT" \
+            -v "$WORKSPACE/test-results:/results" "$TESTS_IMAGE:$IMAGE_TAG"
+        '''
+      }
+      post {
+        always {
+          junit allowEmptyResults: true, testResults: 'test-results/*.xml'
+          archiveArtifacts artifacts: 'test-results/**/*.png', allowEmptyArchive: true
+          sh 'docker compose -p "$CI_PROJECT" logs --no-color > reports/compose.log 2>&1 || true'
+          sh 'docker compose -p "$CI_PROJECT" down -v --remove-orphans || true'
+        }
+      }
+    }
+
+    stage('Push images') {
+      when { branch 'main' }
+      steps {
+        withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
+          sh '''
+            echo "$DH_TOKEN" | docker login -u "$DH_USER" --password-stdin
+            for img in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
+              docker push "$img:$IMAGE_TAG"
+              docker push "$img:latest"
+            done
+          '''
+        }
+      }
+    }
+
+    stage('Deploy to AWS EC2') {
+      when { branch 'main' }
+      steps {
+        sshagent(credentials: ['app-server-ssh']) {
+          sh 'ssh -o StrictHostKeyChecking=no ubuntu@"$APP_SERVER_IP" "/opt/appointment/deploy.sh $IMAGE_TAG"'
+        }
+      }
+    }
+
+    stage('Smoke test') {
+      when { branch 'main' }
+      steps {
+        sh 'curl -fsk --retry 10 --retry-delay 5 --retry-all-errors "https://$APP_SERVER_IP/api/health"'
+        echo "Deployed: https://${env.APP_PUBLIC_IP}"
+      }
+    }
+  }
+
+  post {
+    always {
+      sh 'docker logout >/dev/null 2>&1 || true'
+      sh 'docker image prune -f >/dev/null 2>&1 || true'
+    }
+    success {
+      echo "Pipeline succeeded for ${env.BRANCH_NAME} (${env.IMAGE_TAG})"
+    }
+    failure {
+      echo 'Pipeline FAILED - check the stage logs, test reports and Trivy/SonarQube results.'
+    }
+  }
+}

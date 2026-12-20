@@ -1,0 +1,23 @@
+# Non-secret configuration shared by the backend pods.
+# "Managing available time slots" = editing these values and re-applying.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: appointment-config
+  namespace: appointment
+data:
+  NODE_ENV: "production"
+  PORT: "5000"
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_NAME: "appointments"
+  TZ: "UTC"
+  SLOT_DAY_START: "09:00"
+  SLOT_DAY_END: "17:00"
+  SLOT_DURATION_MINUTES: "30"
+  SLOT_WORKING_DAYS: "1,2,3,4,5"
+  BOOKING_WINDOW_DAYS: "30"
+  CANCELLATION_CUTOFF_HOURS: "2"
+  # Nginx resolves this name itself, so it must be a fully-qualified service name.
+  BACKEND_HOST: "backend.appointment.svc.cluster.local"
+  BACKEND_PORT: "5000"

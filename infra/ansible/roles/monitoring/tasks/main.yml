@@ -1,0 +1,61 @@
+# Dedicated monitoring server: keeps working even when the CI/CD pipeline fails.
+- name: Create monitoring directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ monitoring_dir }}"
+    - "{{ monitoring_dir }}/prometheus"
+    - "{{ monitoring_dir }}/alertmanager"
+    - "{{ monitoring_dir }}/grafana/provisioning/datasources"
+    - "{{ monitoring_dir }}/grafana/provisioning/dashboards"
+    - "{{ monitoring_dir }}/grafana/dashboards"
+
+- name: Write the Prometheus configuration (targets = servers from Terraform)
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_dir }}/prometheus/prometheus.yml"
+    mode: "0644"
+  notify: Reload prometheus
+
+- name: Copy alert rules, Alertmanager and Grafana files from the repository
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../monitoring/{{ item }}"
+    dest: "{{ monitoring_dir }}/{{ item }}"
+    mode: "0644"
+  loop:
+    - prometheus/alert-rules.yml
+    - alertmanager/alertmanager.yml
+    - grafana/provisioning/datasources/datasource.yml
+    - grafana/provisioning/dashboards/dashboards.yml
+    - grafana/dashboards/appointment-dashboard.json
+  notify: Reload prometheus
+
+- name: Write the monitoring compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ monitoring_dir }}/docker-compose.yml"
+    mode: "0600"
+
+- name: Start Prometheus, Alertmanager, Grafana and exporters
+  ansible.builtin.command: docker compose up -d --remove-orphans
+  args:
+    chdir: "{{ monitoring_dir }}"
+  register: monitoring_up
+  changed_when: "'Started' in monitoring_up.stderr or 'Recreated' in monitoring_up.stderr"
+
+- name: Wait for Grafana
+  ansible.builtin.uri:
+    url: http://localhost:3000/api/health
+  register: grafana_health
+  retries: 30
+  delay: 5
+  until: grafana_health.status == 200
+
+- name: Show monitoring URLs
+  ansible.builtin.debug:
+    msg:
+      - "Prometheus:   http://{{ monitoring_public_ip }}:9090"
+      - "Grafana:      http://{{ monitoring_public_ip }}:3000 (user {{ grafana_admin_user }})"
+      - "Alertmanager: http://{{ monitoring_public_ip }}:9093"

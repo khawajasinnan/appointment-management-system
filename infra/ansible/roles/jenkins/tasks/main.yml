@@ -1,0 +1,132 @@
+# Jenkins is installed from the official WAR, configured entirely as code
+# (Configuration-as-Code + Job DSL): no setup wizard, no manual clicks.
+
+- name: Install Java and build tools
+  ansible.builtin.apt:
+    name:
+      - openjdk-21-jre-headless
+      - fontconfig
+      - git
+      - python3-venv
+    state: present
+    update_cache: true
+
+# ---------------- Trivy (image vulnerability scanner) ----------------
+- name: Add the Trivy GPG key
+  ansible.builtin.get_url:
+    url: https://aquasecurity.github.io/trivy-repo/deb/public.key
+    dest: /etc/apt/keyrings/trivy.asc
+    mode: "0644"
+
+- name: Add the Trivy apt repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/trivy.asc] https://aquasecurity.github.io/trivy-repo/deb generic main"
+    filename: trivy
+    state: present
+
+- name: Install Trivy
+  ansible.builtin.apt:
+    name: trivy
+    state: present
+    update_cache: true
+
+# ---------------- Jenkins ----------------
+- name: Create the jenkins user (member of the docker group)
+  ansible.builtin.user:
+    name: jenkins
+    home: "{{ jenkins_home }}"
+    shell: /bin/bash
+    system: true
+    groups: docker
+    append: true
+
+- name: Create Jenkins directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: jenkins
+    group: jenkins
+    mode: "0750"
+  loop:
+    - /opt/jenkins
+    - "{{ jenkins_home }}"
+    - "{{ jenkins_home }}/plugins"
+    - "{{ jenkins_home }}/casc_configs"
+
+- name: Download the Jenkins LTS WAR
+  ansible.builtin.get_url:
+    url: "{{ jenkins_war_url }}"
+    dest: /opt/jenkins/jenkins.war
+    owner: jenkins
+    mode: "0644"
+  notify: Restart jenkins
+
+- name: Download the plugin installation manager
+  ansible.builtin.get_url:
+    url: "https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/{{ jenkins_plugin_manager_version }}/jenkins-plugin-manager-{{ jenkins_plugin_manager_version }}.jar"
+    dest: /opt/jenkins/jenkins-plugin-manager.jar
+    mode: "0644"
+
+- name: Copy the plugin list
+  ansible.builtin.copy:
+    src: plugins.txt
+    dest: "{{ jenkins_home }}/plugins.txt"
+    owner: jenkins
+    mode: "0644"
+  register: plugin_list
+
+- name: Look for already installed plugins
+  ansible.builtin.find:
+    paths: "{{ jenkins_home }}/plugins"
+    patterns: "*.jpi,*.hpi"
+  register: installed_plugins
+
+- name: Install Jenkins plugins
+  ansible.builtin.command: >
+    java -jar /opt/jenkins/jenkins-plugin-manager.jar
+    --war /opt/jenkins/jenkins.war
+    --plugin-download-directory {{ jenkins_home }}/plugins
+    --plugin-file {{ jenkins_home }}/plugins.txt
+  become_user: jenkins
+  when: plugin_list.changed or installed_plugins.matched == 0
+  changed_when: true
+  notify: Restart jenkins
+
+- name: Write the Configuration-as-Code file (users, credentials, pipeline job)
+  ansible.builtin.template:
+    src: casc.yaml.j2
+    dest: "{{ jenkins_home }}/casc_configs/jenkins.yaml"
+    owner: jenkins
+    group: jenkins
+    mode: "0600"
+  notify: Restart jenkins
+
+- name: Install the Jenkins systemd service
+  ansible.builtin.template:
+    src: jenkins.service.j2
+    dest: /etc/systemd/system/jenkins.service
+    mode: "0644"
+  notify: Restart jenkins
+
+- name: Start Jenkins on boot
+  ansible.builtin.systemd:
+    name: jenkins
+    state: started
+    enabled: true
+    daemon_reload: true
+
+- name: Apply pending restarts now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until Jenkins answers
+  ansible.builtin.uri:
+    url: http://localhost:8080/login
+    status_code: 200
+  register: jenkins_up
+  retries: 40
+  delay: 6
+  until: jenkins_up.status == 200
+
+- name: Show the Jenkins URL
+  ansible.builtin.debug:
+    msg: "Jenkins: http://{{ jenkins_public_ip }}:8080 (user {{ jenkins_admin_user }}) | SonarQube: http://{{ jenkins_public_ip }}:9000"

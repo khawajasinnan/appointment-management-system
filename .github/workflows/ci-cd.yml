@@ -1,0 +1,209 @@
+# CI/CD pipeline (GitHub Actions) - runs on every push and pull request.
+#   unit tests -> SonarQube -> build images -> Trivy -> UI tests -> push -> deploy
+# Repository settings used (Settings > Secrets and variables > Actions):
+#   variables: DOCKERHUB_USER
+#   secrets:   DOCKERHUB_TOKEN, SONAR_TOKEN, SONAR_HOST_URL, EC2_HOST, EC2_SSH_KEY
+# Optional steps are skipped (with a warning) when their secret is not set.
+name: CI/CD
+
+on:
+  push:
+    branches: [main, dev, "feature/**"]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOCKERHUB_USER: ${{ vars.DOCKERHUB_USER || 'local' }}
+
+jobs:
+  backend-tests:
+    name: Backend lint & unit tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Publish unit test report
+        if: always()
+        uses: mikepenz/action-junit-report@v5
+        with:
+          report_paths: backend/reports/*.xml
+          check_name: Backend unit tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage
+
+  sonarqube:
+    name: SonarQube analysis
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage
+      - name: SonarQube not configured
+        if: env.SONAR_TOKEN == '' || env.SONAR_HOST_URL == ''
+        run: echo "::warning::SONAR_TOKEN / SONAR_HOST_URL not set - SonarQube analysis skipped (Jenkins runs it on the self-hosted SonarQube)."
+      - name: Scan and wait for the Quality Gate
+        if: env.SONAR_TOKEN != '' && env.SONAR_HOST_URL != ''
+        uses: SonarSource/sonarqube-scan-action@v5
+        with:
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+
+  build-scan-test:
+    name: Build, Trivy scan & UI tests
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    env:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set image tag
+        run: echo "IMAGE_TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Build images
+        run: |
+          docker build -t "$DOCKERHUB_USER/appointment-backend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-backend:latest" backend
+          docker build -t "$DOCKERHUB_USER/appointment-frontend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-frontend:latest" frontend
+          docker build -t appointment-ui-tests tests
+
+      - name: Install Trivy
+        run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+
+      - name: Trivy image scan (fail on CRITICAL)
+        run: |
+          mkdir -p reports
+          for name in appointment-backend appointment-frontend; do
+            img="$DOCKERHUB_USER/$name:$IMAGE_TAG"
+            trivy image --no-progress --severity HIGH,CRITICAL --format table -o "reports/trivy-$name.txt" "$img"
+            trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 "$img"
+          done
+
+      - name: Trivy config & secret scan
+        run: |
+          trivy config --severity HIGH,CRITICAL -o reports/trivy-iac.txt . || true
+          trivy fs --scanners secret --exit-code 1 -o reports/trivy-secrets.txt .
+
+      - name: Start the 3-tier stack
+        run: docker compose up -d --no-build --wait --wait-timeout 180
+
+      - name: UI tests - Playwright, Selenium, Pylenium
+        run: |
+          mkdir -p test-results && chmod 777 test-results
+          docker run --rm --network host -e APP_URL=http://localhost:8080 \
+            -v "$PWD/test-results:/results" appointment-ui-tests
+
+      - name: Publish UI test report
+        if: always()
+        uses: mikepenz/action-junit-report@v5
+        with:
+          report_paths: test-results/*.xml
+          check_name: UI tests
+
+      - name: Collect logs
+        if: always()
+        run: docker compose logs --no-color > reports/compose.log 2>&1 || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports-and-screenshots
+          path: |
+            reports
+            test-results
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DOCKERHUB_TOKEN != ''
+        uses: docker/login-action@v3
+        with:
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.DOCKERHUB_TOKEN != ''
+        run: |
+          for name in appointment-backend appointment-frontend; do
+            docker push "$DOCKERHUB_USER/$name:$IMAGE_TAG"
+            docker push "$DOCKERHUB_USER/$name:latest"
+          done
+
+  deploy:
+    name: Deploy to AWS EC2
+    needs: [sonarqube, build-scan-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - name: Deployment not configured
+        if: env.EC2_HOST == '' || env.EC2_SSH_KEY == '' || env.DOCKERHUB_TOKEN == ''
+        run: echo "::warning::EC2_HOST / EC2_SSH_KEY / DOCKERHUB_TOKEN not set - deployment skipped."
+      - name: Deploy over SSH
+        if: env.EC2_HOST != '' && env.EC2_SSH_KEY != '' && env.DOCKERHUB_TOKEN != ''
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no "ubuntu@$EC2_HOST" "/opt/appointment/deploy.sh ${GITHUB_SHA::7}"
+      - name: Smoke test
+        if: env.EC2_HOST != '' && env.EC2_SSH_KEY != '' && env.DOCKERHUB_TOKEN != ''
+        run: curl -fsk --retry 10 --retry-delay 5 --retry-all-errors "https://$EC2_HOST/api/health"
+
+  infrastructure:
+    name: Validate IaC, Kubernetes & Ansible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+      - name: Terraform fmt & validate
+        working-directory: infra/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Kubernetes manifests (kubeconform)
+        run: |
+          curl -sL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary -ignore-filename-pattern kustomization.yaml k8s/app k8s/monitoring
+
+      - name: Ansible syntax check
+        working-directory: infra/ansible
+        run: |
+          pip install --quiet ansible-core
+          cp secrets.example.yml secrets.yml
+          ansible-playbook -i inventory/hosts.ini.example site.yml --syntax-check
+          ansible-playbook -i inventory/hosts.ini.example deploy-app.yml --syntax-check

@@ -1,0 +1,67 @@
+# Runs all three tiers together on one machine (local development / CI).
+#   docker compose up -d --build      -> http://localhost:8080
+# Images are tagged so the same file can run images pulled from Docker Hub:
+#   DOCKERHUB_USER=<user> IMAGE_TAG=<tag> docker compose up -d --no-build
+name: appointment
+
+services:
+  # ---------------- Data tier ----------------
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-appointments}
+      POSTGRES_USER: ${DB_USER:-appointment}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-appointment}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [app-net]
+
+  # ---------------- Application tier ----------------
+  backend:
+    build: ./backend
+    image: ${DOCKERHUB_USER:-local}/appointment-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-appointments}
+      DB_USER: ${DB_USER:-appointment}
+      DB_PASSWORD: ${DB_PASSWORD:-appointment}
+      JWT_SECRET: ${JWT_SECRET:-local-development-jwt-secret-change-me}
+      TZ: ${TZ:-UTC}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_PORT:-5000}:5000"   # exposed for Prometheus scraping (/metrics)
+    networks: [app-net]
+
+  # ---------------- Presentation tier ----------------
+  frontend:
+    build: ./frontend
+    image: ${DOCKERHUB_USER:-local}/appointment-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      BACKEND_HOST: backend
+      BACKEND_PORT: 5000
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    networks: [app-net]
+
+volumes:
+  db-data:
+
+networks:
+  app-net:
+    name: ${APP_NETWORK:-appointment-net}

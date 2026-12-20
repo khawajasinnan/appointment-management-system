@@ -1,0 +1,36 @@
+# Dependencies & build output
+node_modules/
+coverage/
+reports/
+test-results/
+test_results/
+.scannerwork/
+.sonar/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Generated Pylenium conftest (created by `pylenium init`)
+tests/ui/pylenium/conftest.py
+
+# Environment & secrets - never commit
+.env
+*.pem
+infra/ansible/secrets.yml
+infra/ansible/keys/
+infra/ansible/inventory/hosts.ini
+
+# Terraform
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/terraform.tfvars
+infra/terraform/crash.log
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+~$*.docx

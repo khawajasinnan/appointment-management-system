@@ -1,0 +1,37 @@
+# ---------------- Non-secret settings (secrets live in secrets.yml) ----------------
+project_name: appointment-system
+timezone: UTC
+
+# Git repository built by Jenkins and used as fallback source for the first deployment
+github_repo_url: "https://github.com/YOUR_GITHUB_USER/appointment-management-system.git"
+github_branch: main
+
+# Container registry (Docker Hub)
+dockerhub_user: "YOUR_DOCKERHUB_USER"
+image_tag: latest
+
+# Admin user created on every server (in addition to the default "ubuntu" user)
+admin_user: devops
+
+# Application server
+app_dir: /opt/appointment
+app_tz: UTC
+
+# Monitoring
+monitoring_dir: /opt/monitoring
+grafana_admin_user: admin
+
+# Jenkins / SonarQube
+jenkins_home: /var/lib/jenkins
+jenkins_war_url: https://get.jenkins.io/war-stable/latest/jenkins.war
+jenkins_plugin_manager_version: "2.13.2"
+jenkins_admin_user: admin
+sonarqube_dir: /opt/sonarqube
+sonarqube_image: sonarqube:community
+
+# Pinned images of the monitoring stack
+prometheus_image: prom/prometheus:v3.5.0
+alertmanager_image: prom/alertmanager:v0.28.1
+grafana_image: grafana/grafana:12.1.0
+node_exporter_image: prom/node-exporter:v1.9.1
+cadvisor_image: gcr.io/cadvisor/cadvisor:v0.52.1

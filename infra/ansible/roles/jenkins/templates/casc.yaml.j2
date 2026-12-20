@@ -1,0 +1,102 @@
+# Managed by Ansible - Jenkins Configuration as Code
+jenkins:
+  systemMessage: "Appointment Management System - CI/CD (configured by Ansible + JCasC)"
+  numExecutors: 2
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "{{ jenkins_admin_user }}"
+          password: "{{ jenkins_admin_password }}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: DOCKERHUB_USER
+            value: "{{ dockerhub_user }}"
+          - key: APP_SERVER_IP
+            value: "{{ app_private_ip }}"
+          - key: APP_PUBLIC_IP
+            value: "{{ app_public_ip }}"
+          - key: SONAR_HOST_URL
+            value: "http://localhost:9000"
+
+unclassified:
+  location:
+    url: "http://{{ jenkins_public_ip }}:8080/"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: dockerhub-creds
+              description: Docker Hub
+              username: "{{ dockerhub_username }}"
+              password: "{{ dockerhub_token }}"
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: SonarQube analysis token
+              secret: "{{ sonar_token }}"
+          - basicSSHUserPrivateKey:
+              scope: GLOBAL
+              id: app-server-ssh
+              description: SSH key for deployments to the application server
+              username: ubuntu
+              privateKeySource:
+                directEntry:
+                  privateKey: |
+                    {{ lookup('file', ansible_ssh_private_key_file) | indent(20) }}
+{% if github_token | default('') | length > 0 %}
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-creds
+              description: GitHub access token
+              username: "{{ github_username }}"
+              password: "{{ github_token }}"
+{% endif %}
+
+jobs:
+  - script: |
+      multibranchPipelineJob('appointment-system') {
+        displayName('Appointment System CI/CD')
+        description('Builds, tests, scans and deploys every branch. Deploys only from main.')
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('appointment-system-git')
+                remote('{{ github_repo_url }}')
+{% if github_token | default('') | length > 0 %}
+                credentialsId('github-creds')
+{% endif %}
+                traits {
+                  gitBranchDiscovery()
+                }
+              }
+            }
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers {
+          // Polls GitHub for new commits/branches every 2 minutes.
+          // (A GitHub webhook to http://<jenkins>:8080/git/notifyCommit?url=<repo> makes it instant.)
+          periodicFolderTrigger {
+            interval('2m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+      }

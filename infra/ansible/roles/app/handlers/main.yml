@@ -1,0 +1,5 @@
+- name: Restart application
+  ansible.builtin.command: docker compose up -d --force-recreate
+  args:
+    chdir: "{{ app_dir }}"
+  failed_when: false

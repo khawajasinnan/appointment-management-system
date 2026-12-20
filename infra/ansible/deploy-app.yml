@@ -1,0 +1,8 @@
+# Re-deploys only the application (used after the pipeline pushed new images).
+#   ansible-playbook deploy-app.yml -e image_tag=<git-sha>
+- name: Deploy application
+  hosts: app
+  become: true
+  vars_files: [secrets.yml]
+  roles:
+    - app

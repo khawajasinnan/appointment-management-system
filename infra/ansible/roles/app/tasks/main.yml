@@ -1,0 +1,120 @@
+- name: Create application directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ app_dir }}"
+    - "{{ app_dir }}/nginx"
+    - "{{ app_dir }}/certs"
+
+- name: Allow the ubuntu user to manage the app directory
+  ansible.builtin.file:
+    path: "{{ app_dir }}"
+    owner: ubuntu
+    group: ubuntu
+    recurse: false
+
+- name: Write the environment file (secrets)
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/.env"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+  notify: Restart application
+
+- name: Write the production compose file
+  ansible.builtin.template:
+    src: docker-compose.prod.yml.j2
+    dest: "{{ app_dir }}/docker-compose.yml"
+    mode: "0644"
+  notify: Restart application
+
+- name: Install the HTTPS Nginx configuration (NFR-09)
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../frontend/nginx/ssl.conf.template"
+    dest: "{{ app_dir }}/nginx/default.conf.template"
+    mode: "0644"
+  notify: Restart application
+
+- name: Check for a TLS certificate
+  ansible.builtin.stat:
+    path: "{{ app_dir }}/certs/tls.crt"
+  register: tls_cert
+
+- name: Generate a self-signed TLS certificate (replace with a CA certificate for a real domain)
+  ansible.builtin.command: >
+    openssl req -x509 -nodes -newkey rsa:2048 -days 365
+    -keyout {{ app_dir }}/certs/tls.key -out {{ app_dir }}/certs/tls.crt
+    -subj "/CN={{ app_public_ip }}"
+    -addext "subjectAltName=IP:{{ app_public_ip }}"
+  when: not tls_cert.stat.exists
+  changed_when: true
+
+- name: Certificate is public, private key only readable by the Nginx user (uid 101)
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    owner: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ app_dir }}/certs/tls.crt", owner: "root", mode: "0644" }
+    - { path: "{{ app_dir }}/certs/tls.key", owner: "101", mode: "0400" }
+
+- name: Install the deployment script used by the CI/CD pipelines
+  ansible.builtin.template:
+    src: deploy.sh.j2
+    dest: "{{ app_dir }}/deploy.sh"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+
+# First deployment: images may not be on Docker Hub yet (pipeline never ran).
+- name: Pull the application images
+  ansible.builtin.command: docker compose pull
+  args:
+    chdir: "{{ app_dir }}"
+  register: pull_result
+  changed_when: false
+  failed_when: false
+
+- name: Build images from source when they are not in the registry yet
+  when: pull_result.rc != 0
+  block:
+    - name: Clone the repository
+      ansible.builtin.git:
+        repo: "{{ github_repo_url }}"
+        dest: "{{ app_dir }}/src"
+        version: "{{ github_branch }}"
+        force: true
+
+    - name: Build the backend image
+      ansible.builtin.command: >
+        docker build -t {{ dockerhub_user }}/appointment-backend:{{ image_tag }} {{ app_dir }}/src/backend
+      changed_when: true
+
+    - name: Build the frontend image
+      ansible.builtin.command: >
+        docker build -t {{ dockerhub_user }}/appointment-frontend:{{ image_tag }} {{ app_dir }}/src/frontend
+      changed_when: true
+
+- name: Start the application
+  ansible.builtin.command: docker compose up -d --remove-orphans
+  args:
+    chdir: "{{ app_dir }}"
+  register: app_up
+  changed_when: "'Started' in app_up.stderr or 'Recreated' in app_up.stderr"
+
+- name: Wait until the application is healthy
+  ansible.builtin.uri:
+    url: "https://localhost/api/health"
+    validate_certs: false
+    status_code: 200
+  register: health
+  retries: 30
+  delay: 5
+  until: health.status == 200
+
+- name: Show the application URL
+  ansible.builtin.debug:
+    msg: "Application is running at https://{{ app_public_ip }}"

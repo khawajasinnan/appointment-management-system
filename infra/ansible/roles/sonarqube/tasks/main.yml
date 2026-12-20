@@ -1,0 +1,89 @@
+# SonarQube (code quality / security) runs in Docker on the CI/CD server.
+- name: Kernel settings required by SonarQube's Elasticsearch
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-sonarqube.conf
+    content: |
+      vm.max_map_count=524288
+      fs.file-max=131072
+    mode: "0644"
+  register: sonar_sysctl
+
+- name: Apply kernel settings
+  ansible.builtin.command: sysctl --system
+  when: sonar_sysctl.changed
+  changed_when: true
+
+- name: Create the SonarQube directory
+  ansible.builtin.file:
+    path: "{{ sonarqube_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Write the SonarQube compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ sonarqube_dir }}/docker-compose.yml"
+    mode: "0600"
+
+- name: Start SonarQube and its database
+  ansible.builtin.command: docker compose up -d
+  args:
+    chdir: "{{ sonarqube_dir }}"
+  register: sonar_up
+  changed_when: "'Started' in sonar_up.stderr"
+
+- name: Wait until SonarQube is UP (first start takes a few minutes)
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/system/status
+    return_content: true
+  register: sonar_status
+  retries: 60
+  delay: 10
+  until: sonar_status.status == 200 and sonar_status.json.status == 'UP'
+
+- name: Replace the default admin password
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/users/change_password
+    method: POST
+    user: admin
+    password: admin
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      login: admin
+      previousPassword: admin
+      password: "{{ sonarqube_admin_password }}"
+    status_code: [200, 204, 401]
+  no_log: true
+
+- name: Revoke the previous Jenkins token (idempotent re-runs)
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/user_tokens/revoke
+    method: POST
+    user: admin
+    password: "{{ sonarqube_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      name: jenkins
+    status_code: [200, 204, 400, 404]
+  no_log: true
+
+- name: Generate an analysis token for Jenkins
+  ansible.builtin.uri:
+    url: http://localhost:9000/api/user_tokens/generate
+    method: POST
+    user: admin
+    password: "{{ sonarqube_admin_password }}"
+    force_basic_auth: true
+    body_format: form-urlencoded
+    body:
+      name: jenkins
+    return_content: true
+  register: sonar_token_response
+  no_log: true
+
+- name: Keep the token for the Jenkins configuration
+  ansible.builtin.set_fact:
+    sonar_token: "{{ sonar_token_response.json.token }}"
+  no_log: true

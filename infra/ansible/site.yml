@@ -1,0 +1,39 @@
+# Configures every server created by Terraform. Nothing is set up by hand.
+#   ansible-playbook site.yml
+- name: Base configuration for all servers
+  hosts: all
+  become: true
+  gather_facts: false   # facts are gathered once SSH is ready (common role)
+  vars_files: [secrets.yml]
+  roles:
+    - common
+    - docker
+
+- name: Monitoring agents (node-exporter, cAdvisor)
+  hosts: app:jenkins
+  become: true
+  vars_files: [secrets.yml]
+  roles:
+    - monitoring_agents
+
+- name: CI/CD server (SonarQube + Jenkins + Trivy)
+  hosts: jenkins
+  become: true
+  vars_files: [secrets.yml]
+  roles:
+    - sonarqube
+    - jenkins
+
+- name: Application server (3-tier app in Docker)
+  hosts: app
+  become: true
+  vars_files: [secrets.yml]
+  roles:
+    - app
+
+- name: Monitoring server (Prometheus, Alertmanager, Grafana)
+  hosts: monitoring
+  become: true
+  vars_files: [secrets.yml]
+  roles:
+    - monitoring

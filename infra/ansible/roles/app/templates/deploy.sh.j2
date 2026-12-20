@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Managed by Ansible. Called by Jenkins / GitHub Actions over SSH:
+#   /opt/appointment/deploy.sh <image-tag>
+set -euo pipefail
+cd "{{ app_dir }}"
+TAG="${1:-latest}"
+
+sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=${TAG}/" .env
+echo "Deploying image tag ${TAG}"
+docker compose pull backend frontend
+docker compose up -d --remove-orphans
+
+for i in $(seq 1 30); do
+  if curl -fsk https://localhost/api/health >/dev/null; then
+    echo "Deployment healthy"
+    docker compose ps
+    docker image prune -f >/dev/null
+    exit 0
+  fi
+  sleep 5
+done
+echo "Deployment did not become healthy" >&2
+docker compose logs --tail=50 backend >&2
+exit 1

@@ -1,0 +1,19 @@
+# Exporters scraped by the separate monitoring server.
+- name: Create the agents directory
+  ansible.builtin.file:
+    path: /opt/monitoring-agents
+    state: directory
+    mode: "0755"
+
+- name: Write the agents compose file
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: /opt/monitoring-agents/docker-compose.yml
+    mode: "0644"
+
+- name: Start node-exporter and cAdvisor
+  ansible.builtin.command: docker compose up -d --remove-orphans
+  args:
+    chdir: /opt/monitoring-agents
+  register: agents_up
+  changed_when: "'Started' in agents_up.stderr or 'Recreated' in agents_up.stderr"

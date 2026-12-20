@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Book and manage appointments online" />
+  <title>Appointment Management System</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📅</text></svg>" />
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <!-- Toast messages (NFR-16) -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ============ AUTH VIEW ============ -->
+  <main id="auth-view" class="auth-view hidden">
+    <section class="auth-card">
+      <div class="brand brand-lg">
+        <span class="brand-icon" aria-hidden="true">📅</span>
+        <span>BookEasy</span>
+      </div>
+      <p class="muted center">Book appointments online without calls or queues.</p>
+
+      <div class="tabs" role="tablist">
+        <button id="tab-login" class="tab active" role="tab" data-tab="login">Log in</button>
+        <button id="tab-register" class="tab" role="tab" data-tab="register">Register</button>
+      </div>
+
+      <div id="auth-message" class="form-message hidden" role="alert"></div>
+
+      <form id="login-form" class="form" novalidate>
+        <label for="login-email">Email</label>
+        <input id="login-email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" placeholder="Your password" required />
+        <button id="login-submit" type="submit" class="btn btn-primary btn-block">Log in</button>
+      </form>
+
+      <form id="register-form" class="form hidden" novalidate>
+        <label for="register-name">Full name</label>
+        <input id="register-name" type="text" autocomplete="name" placeholder="Jane Doe" required />
+        <label for="register-email">Email</label>
+        <input id="register-email" type="email" autocomplete="email" placeholder="you@example.com" required />
+        <label for="register-phone">Phone <span class="muted">(optional)</span></label>
+        <input id="register-phone" type="tel" autocomplete="tel" placeholder="+92 300 1234567" />
+        <label for="register-password">Password</label>
+        <input id="register-password" type="password" autocomplete="new-password" placeholder="At least 8 characters, letters and numbers" required />
+        <button id="register-submit" type="submit" class="btn btn-primary btn-block">Create account</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- ============ APP SHELL ============ -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <a href="#/dashboard" class="brand"><span class="brand-icon" aria-hidden="true">📅</span><span>BookEasy</span></a>
+      <button id="menu-toggle" class="menu-toggle" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      <nav id="main-nav" class="nav">
+        <a href="#/dashboard" data-route="dashboard" id="nav-dashboard">Dashboard</a>
+        <a href="#/book" data-route="book" id="nav-book">Book</a>
+        <a href="#/appointments" data-route="appointments" id="nav-appointments">My Appointments</a>
+        <a href="#/profile" data-route="profile" id="nav-profile">Profile</a>
+        <span id="nav-user" class="nav-user"></span>
+        <button id="logout-btn" class="btn btn-ghost btn-sm">Log out</button>
+      </nav>
+    </header>
+
+    <main class="container">
+      <!-- Dashboard -->
+      <section id="page-dashboard" class="page hidden">
+        <div class="page-head">
+          <div>
+            <h1 id="welcome">Welcome</h1>
+            <p class="muted">Here is an overview of your appointments.</p>
+          </div>
+          <a href="#/book" class="btn btn-primary" id="dashboard-book-btn">+ Book appointment</a>
+        </div>
+        <div class="stats">
+          <div class="stat"><span class="stat-value" id="stat-upcoming">0</span><span class="stat-label">Upcoming</span></div>
+          <div class="stat"><span class="stat-value" id="stat-pending">0</span><span class="stat-label">Pending</span></div>
+          <div class="stat"><span class="stat-value" id="stat-approved">0</span><span class="stat-label">Approved</span></div>
+          <div class="stat"><span class="stat-value" id="stat-cancelled">0</span><span class="stat-label">Cancelled</span></div>
+        </div>
+        <h2>Next appointments</h2>
+        <div id="upcoming-list" class="card-list"></div>
+      </section>
+
+      <!-- Book -->
+      <section id="page-book" class="page hidden">
+        <div class="page-head">
+          <div>
+            <h1>Book an appointment</h1>
+            <p class="muted">1. Pick a date &nbsp;→&nbsp; 2. Pick a time &nbsp;→&nbsp; 3. Tell us why</p>
+          </div>
+        </div>
+
+        <div id="booking-form-area">
+          <h2>1. Select a date</h2>
+          <div id="date-list" class="date-grid"></div>
+
+          <h2>2. Select a time slot <span id="selected-date-label" class="muted"></span></h2>
+          <div id="slot-list" class="slot-grid"><p class="muted">Select a date to see available time slots.</p></div>
+
+          <h2>3. Reason for the appointment</h2>
+          <form id="booking-form" class="form" novalidate>
+            <textarea id="reason" rows="3" maxlength="500" placeholder="e.g. General consultation"></textarea>
+            <div id="booking-summary" class="summary muted">No slot selected yet.</div>
+            <button id="book-submit" type="submit" class="btn btn-primary" disabled>Book appointment</button>
+          </form>
+        </div>
+
+        <div id="booking-result" class="result-card hidden">
+          <div class="result-icon" aria-hidden="true">✅</div>
+          <h2>Booking request submitted</h2>
+          <p>Your appointment ID is <strong id="booking-id"></strong></p>
+          <p id="booking-when" class="muted"></p>
+          <div class="actions">
+            <a href="#/appointments" class="btn btn-primary">View my appointments</a>
+            <button id="book-another" class="btn btn-ghost">Book another</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Appointments -->
+      <section id="page-appointments" class="page hidden">
+        <div class="page-head">
+          <div>
+            <h1>My appointments</h1>
+            <p class="muted">Your appointment history and status.</p>
+          </div>
+          <select id="status-filter" aria-label="Filter by status">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="approved">Approved</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div id="appointment-list" class="card-list"></div>
+      </section>
+
+      <!-- Profile -->
+      <section id="page-profile" class="page hidden">
+        <div class="page-head">
+          <div>
+            <h1>My profile</h1>
+            <p class="muted">View and update your personal information.</p>
+          </div>
+        </div>
+        <div class="two-col">
+          <form id="profile-form" class="panel form" novalidate>
+            <h2>Personal information</h2>
+            <label for="profile-name">Full name</label>
+            <input id="profile-name" type="text" required />
+            <label for="profile-email">Email</label>
+            <input id="profile-email" type="email" readonly />
+            <label for="profile-phone">Phone</label>
+            <input id="profile-phone" type="tel" />
+            <button id="profile-save" type="submit" class="btn btn-primary">Save changes</button>
+          </form>
+          <form id="password-form" class="panel form" novalidate>
+            <h2>Change password</h2>
+            <label for="current-password">Current password</label>
+            <input id="current-password" type="password" autocomplete="current-password" />
+            <label for="new-password">New password</label>
+            <input id="new-password" type="password" autocomplete="new-password" />
+            <button id="password-save" type="submit" class="btn btn-primary">Update password</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal (details / reschedule / confirm) -->
+  <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <button id="modal-close" class="modal-close" aria-label="Close">×</button>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>
