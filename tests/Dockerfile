@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     RESULTS_DIR=/results
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium chromium-driver \
+ && apt-get install -y --no-install-recommends chromium chromium-driver libatomic1 \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tests
