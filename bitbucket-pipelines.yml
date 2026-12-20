@@ -1,0 +1,49 @@
+# Bitbucket Pipelines (mirror of the GitHub repository):
+#   unit tests on PostgreSQL -> build images -> Trivy -> (main) push to Docker Hub
+# Repository settings > Pipelines > Repository variables (secured):
+#   DOCKERHUB_USERNAME, DOCKERHUB_TOKEN
+image: node:22
+
+definitions:
+  services:
+    postgres:
+      image: postgres:16-alpine
+      variables:
+        POSTGRES_DB: appointments_test
+        POSTGRES_USER: appointment
+        POSTGRES_PASSWORD: appointment
+    docker:
+      memory: 3072
+  steps:
+    - step: &unit-tests
+        name: Backend lint & unit tests (PostgreSQL 16)
+        services: [postgres]
+        caches: [node]
+        script:
+          - cd backend
+          - npm ci --no-audit --no-fund
+          - npm run lint
+          - DB_HOST=localhost DB_NAME=appointments_test DB_USER=appointment DB_PASSWORD=appointment npm test
+    - step: &build-scan
+        name: Build images & Trivy scan
+        services: [docker]
+        script:
+          - export DOCKERHUB_USER="${DOCKERHUB_USERNAME:-local}" IMAGE_TAG="${BITBUCKET_COMMIT:0:7}"
+          - curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          - docker build -t "$DOCKERHUB_USER/appointment-backend:$IMAGE_TAG" backend
+          - docker build -t "$DOCKERHUB_USER/appointment-frontend:$IMAGE_TAG" frontend
+          - for n in backend frontend; do trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 "$DOCKERHUB_USER/appointment-$n:$IMAGE_TAG"; done
+          - |
+            if [ "$BITBUCKET_BRANCH" = "main" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
+              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+              for n in backend frontend; do docker push "$DOCKERHUB_USER/appointment-$n:$IMAGE_TAG"; done
+            fi
+
+pipelines:
+  default:
+    - step: *unit-tests
+    - step: *build-scan
+  pull-requests:
+    '**':
+      - step: *unit-tests
+      - step: *build-scan

@@ -37,3 +37,6 @@ Thumbs.db
 
 # Local PostgreSQL data (scripts/local-dev.js)
 .local-postgres/
+
+# Personal credentials for the Windows scripts
+credentials.env

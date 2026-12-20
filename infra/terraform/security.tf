@@ -77,11 +77,11 @@ resource "aws_security_group" "jenkins" {
   }
 
   ingress {
-    description = "SonarQube UI"
+    description = "SonarQube UI and API (login/token protected; reachable by GitHub Actions)"
     from_port   = 9000
     to_port     = 9000
     protocol    = "tcp"
-    cidr_blocks = [var.admin_cidr]
+    cidr_blocks = ["0.0.0.0/0"]
   }
 
   ingress {

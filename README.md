@@ -61,11 +61,11 @@ There is no admin panel; the project scope is kept simple.
 
 | # | Module | Tools | Where |
 |---|---|---|---|
-| 1 | Version control | Git, GitHub | `main` / `dev` / `feature/*` branches, PR template, branch protection script ([`scripts/github-setup.sh`](scripts/github-setup.sh)), [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| 1 | Version control | Git, GitHub, GitLab, Bitbucket | `main` / `dev` / `feature/*` branches, PR template, [`CONTRIBUTING.md`](CONTRIBUTING.md), GitHub configuration script ([`scripts/github-configure.py`](scripts/github-configure.py)); GitLab and Bitbucket mirrors with their own pipelines |
 | 2 | Containerization | Docker, Docker Hub, AWS EC2, AWS ECS | [`backend/Dockerfile`](backend/Dockerfile), [`frontend/Dockerfile`](frontend/Dockerfile), [`docker-compose.yml`](docker-compose.yml), EC2 deployment by Ansible, optional ECS Fargate in [`infra/terraform/ecs.tf`](infra/terraform/ecs.tf) |
 | 3 | Orchestration | Kubernetes, Minikube | [`k8s/app`](k8s/app): Deployments, Services, ConfigMap, Secret, PV + PVC, HPA; demo script [`scripts/k8s-demo.sh`](scripts/k8s-demo.sh) |
 | 4 | Automation | Terraform, Ansible | [`infra/terraform`](infra/terraform): VPC, subnets, IGW, routes, security groups, key pair, 3 EC2 instances, EIPs, ECS. [`infra/ansible`](infra/ansible): 7 roles that set up everything on the servers |
-| 5 | CI/CD | Jenkins, GitHub Actions | [`Jenkinsfile`](Jenkinsfile) (multibranch job created automatically by Ansible + JCasC), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml) |
+| 5 | CI/CD | Jenkins, GitHub Actions (+ GitLab CI, Bitbucket Pipelines) | [`Jenkinsfile`](Jenkinsfile) (multibranch job created automatically by Ansible + JCasC), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml), [`.gitlab-ci.yml`](.gitlab-ci.yml), [`bitbucket-pipelines.yml`](bitbucket-pipelines.yml) |
 | 6 | Testing | Selenium, Playwright, Pylenium (+ Jest) | [`tests/ui`](tests/ui): 9 UI tests (3 per tool); [`backend/tests`](backend/tests): 32 API/unit tests |
 | 7 | Monitoring | Prometheus, Grafana (+ Alertmanager, node-exporter, cAdvisor) | [`monitoring/`](monitoring): dedicated server / compose project / `monitoring` namespace, 7 alert rules, provisioned dashboard |
 | 8 | DevSecOps | SonarQube, Trivy | Pipeline stages with the Quality Gate and `--exit-code 1` on CRITICAL issues; [`sonar-project.properties`](sonar-project.properties) |
@@ -125,28 +125,26 @@ cd backend
 DB_HOST=localhost DB_PORT=5433 DB_USER=appointment DB_PASSWORD=appointment DB_NAME=appointments_test npm test
 ```
 
-### 4b. Command-line Docker without Docker Desktop (WSL 2 + Docker Engine)
+### 4b. Windows with Docker Desktop (no Ubuntu needed)
 
-All the DevOps tools (Docker, Minikube, Terraform, Ansible) run inside Ubuntu on WSL. Nothing needs a GUI.
+Everything, including Kubernetes, Terraform and Ansible, can be run from PowerShell with Docker Desktop. Ansible runs inside a container.
 
-```powershell
-wsl --install -d Ubuntu        # PowerShell as Administrator, then restart Windows
-```
+Follow the step-by-step guide: **[`docs/windows-docker-desktop-guide.md`](docs/windows-docker-desktop-guide.md)**. The Windows scripts are in [`scripts/windows/`](scripts/windows):
 
-Open the **Ubuntu** app, create your Linux user, then run:
+| Script | What it does |
+|---|---|
+| `setup-tools.ps1` | Installs Docker Desktop, kubectl, Minikube, Terraform, AWS CLI |
+| `k8s-deploy.ps1` | Deploys the app and monitoring to Minikube |
+| `k8s-demo.ps1` | Kubernetes scaling and self-healing demo |
+| `aws-up.ps1` | Terraform + Ansible: builds the AWS environment |
+| `aws-down.ps1` | Destroys the AWS environment |
+| `ansible.ps1` | Runs any playbook |
 
-```bash
-cd "/mnt/c/Users/<you>/Desktop/Task-Management-System(DevOps-LabFinal)"
-bash scripts/setup-wsl-tools.sh   # installs Docker Engine, compose, kubectl, minikube, terraform, ansible, aws cli
-exit                              # reopen Ubuntu so the docker group applies
-sudo service docker start         # only needed if Docker is not running yet
-```
-
-From here, use the Docker Compose commands below inside the Ubuntu terminal.
+On Linux, macOS or WSL, use the `.sh` scripts in `scripts/` instead (`scripts/setup-wsl-tools.sh` installs the tools there).
 
 ### 4c. Docker Compose
 
-Requirements: Docker Engine with the compose plugin (4b) or Docker Desktop.
+Requirements: Docker Desktop (Windows/macOS), or Docker Engine with the compose plugin (Linux).
 
 ```bash
 cp .env.example .env            # optional: change passwords / ports
@@ -292,7 +290,7 @@ The servers sit in a VPC with 2 public subnets, an internet gateway, a route tab
 ### Requirements
 
 - An AWS account and credentials (`aws configure`, or the AWS Academy credentials exported as environment variables).
-- Terraform 1.5 or newer, and Ansible (`pip install ansible-core`). Ansible needs Linux or macOS; on Windows, use **WSL**.
+- Terraform 1.5 or newer, and Ansible (`pip install ansible-core`). On **Windows**, Ansible needs no installation: `scripts\windows\aws-up.ps1` runs it in a Docker container (see [the Windows guide](docs/windows-docker-desktop-guide.md#step-8-build-the-aws-environment-terraform--ansible)).
 - A Docker Hub account and an access token.
 - The repository pushed to GitHub.
 

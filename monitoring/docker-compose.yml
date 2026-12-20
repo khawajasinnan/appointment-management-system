@@ -53,7 +53,7 @@ services:
     command: ["--path.rootfs=/host"]
     pid: host
     volumes:
-      - /:/host:ro,rslave
+      - /:/host:ro   # Docker Desktop does not support rslave propagation
     networks: [monitoring]
 
   cadvisor:
