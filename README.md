@@ -424,7 +424,7 @@ When a secret is missing, its step is skipped with a warning, so the pipeline st
 |---|---|
 | Port 8080 or 5000 already in use | Set `FRONTEND_PORT` / `BACKEND_PORT` in `.env` |
 | Monitoring compose says network `appointment-net` not found | Start the app first: `docker compose up -d` |
-| Pylenium: `fixture 'py' not found` | Run `pylenium init` inside `tests/ui/pylenium` (the test runner does this automatically) |
+| Pylenium: `fixture 'py' not found` | Run the tests through `tests/run-ui-tests.sh`, which copies Pylenium's `conftest.py` into `tests/ui/pylenium` (do not run `pylenium init`: it overwrites `pylenium.json`) |
 | SonarQube container keeps restarting | `vm.max_map_count` is too low; the Ansible role sets it, or locally run `sysctl -w vm.max_map_count=524288` |
 | Quality Gate fails on "Security Hotspots Reviewed" | Review the hotspots in the SonarQube UI (mark them Safe or fix them), then rebuild |
 | HPA shows `<unknown>` | `minikube addons enable metrics-server` and wait about 1 minute |

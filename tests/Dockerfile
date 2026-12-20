@@ -22,9 +22,9 @@ RUN pip install -r requirements.txt \
  && playwright install --with-deps chromium
 
 COPY . .
-# Generate Pylenium's conftest, and let any user (Jenkins runs as non-root) write results.
+# Copy Pylenium's conftest (not `pylenium init`, which overwrites pylenium.json), and let any user (Jenkins runs as non-root) write results.
 RUN chmod +x run-ui-tests.sh \
- && (cd ui/pylenium && pylenium init >/dev/null) \
+ && python -c "import os, shutil, pylenium; shutil.copy(os.path.join(os.path.dirname(pylenium.__file__), 'scripts', 'conftest.py'), 'ui/pylenium/conftest.py')" \
  && mkdir -p /results && chmod -R a+rwX /tests /results /ms-playwright
 
 ENTRYPOINT ["./run-ui-tests.sh"]
