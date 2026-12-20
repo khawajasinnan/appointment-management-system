@@ -110,11 +110,21 @@ jobs:
       - name: Set image tag
         run: echo "IMAGE_TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
 
-      - name: Build images
+      # Each build prints its last log lines as an error annotation when it fails.
+      - name: Build backend image
         run: |
-          docker build -t "$DOCKERHUB_USER/appointment-backend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-backend:latest" backend
-          docker build -t "$DOCKERHUB_USER/appointment-frontend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-frontend:latest" frontend
-          docker build -t appointment-ui-tests tests
+          docker build --progress=plain -t "$DOCKERHUB_USER/appointment-backend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-backend:latest" backend > build.log 2>&1 \
+            || { tail -40 build.log; echo "::error title=Backend image build failed::$(tail -25 build.log | tr '\n' ' ')"; exit 1; }
+
+      - name: Build frontend image
+        run: |
+          docker build --progress=plain -t "$DOCKERHUB_USER/appointment-frontend:$IMAGE_TAG" -t "$DOCKERHUB_USER/appointment-frontend:latest" frontend > build.log 2>&1 \
+            || { tail -40 build.log; echo "::error title=Frontend image build failed::$(tail -25 build.log | tr '\n' ' ')"; exit 1; }
+
+      - name: Build UI test image
+        run: |
+          docker build --progress=plain -t appointment-ui-tests tests > build.log 2>&1 \
+            || { tail -40 build.log; echo "::error title=UI test image build failed::$(tail -25 build.log | tr '\n' ' ')"; exit 1; }
 
       - name: Install Trivy
         run: curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin

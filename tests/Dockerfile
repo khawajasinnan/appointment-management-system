@@ -9,6 +9,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     CHROME_BIN=/usr/bin/chromium \
     CHROMEDRIVER_PATH=/usr/bin/chromedriver \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     RESULTS_DIR=/results
 
 RUN apt-get update \
@@ -21,6 +22,9 @@ RUN pip install -r requirements.txt \
  && playwright install --with-deps chromium
 
 COPY . .
-RUN chmod +x run-ui-tests.sh && (cd ui/pylenium && pylenium init >/dev/null)
+# Generate Pylenium's conftest, and let any user (Jenkins runs as non-root) write results.
+RUN chmod +x run-ui-tests.sh \
+ && (cd ui/pylenium && pylenium init >/dev/null) \
+ && mkdir -p /results && chmod -R a+rwX /tests /results /ms-playwright
 
 ENTRYPOINT ["./run-ui-tests.sh"]
