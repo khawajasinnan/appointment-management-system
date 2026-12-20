@@ -92,9 +92,41 @@ There is no admin panel; the project scope is kept simple.
 └── Makefile                 Shortcuts (make up, make test, make k8s-deploy, ...)
 ```
 
-## 4. Run locally with Docker Compose
+## 4. Run locally
 
-Requirements: Docker Desktop (or Docker Engine with the compose plugin).
+### 4a. Quickest: no Docker at all (Windows PowerShell, only Node.js)
+
+```powershell
+cd backend
+npm install
+cd ..
+node scripts/local-dev.js
+```
+
+Open **http://localhost:8080**. Press Ctrl+C to stop. The database is in memory, so data resets when you stop it.
+
+### 4b. Command-line Docker without Docker Desktop (WSL 2 + Docker Engine)
+
+All the DevOps tools (Docker, Minikube, Terraform, Ansible) run inside Ubuntu on WSL. Nothing needs a GUI.
+
+```powershell
+wsl --install -d Ubuntu        # PowerShell as Administrator, then restart Windows
+```
+
+Open the **Ubuntu** app, create your Linux user, then run:
+
+```bash
+cd "/mnt/c/Users/<you>/Desktop/Task-Management-System(DevOps-LabFinal)"
+bash scripts/setup-wsl-tools.sh   # installs Docker Engine, compose, kubectl, minikube, terraform, ansible, aws cli
+exit                              # reopen Ubuntu so the docker group applies
+sudo service docker start         # only needed if Docker is not running yet
+```
+
+From here, use the Docker Compose commands below inside the Ubuntu terminal.
+
+### 4c. Docker Compose
+
+Requirements: Docker Engine with the compose plugin (4b) or Docker Desktop.
 
 ```bash
 cp .env.example .env            # optional: change passwords / ports
