@@ -40,7 +40,17 @@ pipeline {
     stage('Backend lint & unit tests') {
       steps {
         sh '''
-          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp \
+          # Unit/API tests against a real, throw-away PostgreSQL 16 container
+          docker network create "ut-$CI_PROJECT" >/dev/null 2>&1 || true
+          docker run -d --rm --name "ut-db-$CI_PROJECT" --network "ut-$CI_PROJECT" \
+            -e POSTGRES_DB=appointments_test -e POSTGRES_USER=appointment -e POSTGRES_PASSWORD=appointment \
+            postgres:16-alpine
+          for i in $(seq 1 30); do
+            docker exec "ut-db-$CI_PROJECT" pg_isready -U appointment -d appointments_test && break
+            sleep 2
+          done
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp --network "ut-$CI_PROJECT" \
+            -e DB_HOST="ut-db-$CI_PROJECT" -e DB_NAME=appointments_test -e DB_USER=appointment -e DB_PASSWORD=appointment \
             -v "$WORKSPACE/backend:/app" -w /app node:22-alpine \
             sh -c "npm ci --no-audit --no-fund && npm run lint && npm test"
         '''
@@ -48,6 +58,7 @@ pipeline {
       post {
         always {
           junit allowEmptyResults: true, testResults: 'backend/reports/*.xml'
+          sh 'docker rm -f "ut-db-$CI_PROJECT" >/dev/null 2>&1 || true; docker network rm "ut-$CI_PROJECT" >/dev/null 2>&1 || true'
         }
       }
     }

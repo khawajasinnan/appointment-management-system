@@ -3,7 +3,7 @@ project_name: appointment-system
 timezone: UTC
 
 # Git repository built by Jenkins and used as fallback source for the first deployment
-github_repo_url: "https://github.com/YOUR_GITHUB_USER/appointment-management-system.git"
+github_repo_url: "https://github.com/khawajasinnan/appointment-management-system.git"
 github_branch: main
 
 # Container registry (Docker Hub)

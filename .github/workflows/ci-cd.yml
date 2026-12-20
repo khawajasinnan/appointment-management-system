@@ -28,6 +28,25 @@ jobs:
   backend-tests:
     name: Backend lint & unit tests
     runs-on: ubuntu-latest
+    # The API tests run against a real PostgreSQL 16 server (same version as production).
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: appointments_test
+          POSTGRES_USER: appointment
+          POSTGRES_PASSWORD: appointment
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U appointment -d appointments_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5432
+      DB_NAME: appointments_test
+      DB_USER: appointment
+      DB_PASSWORD: appointment
     defaults:
       run:
         working-directory: backend

@@ -34,3 +34,6 @@ Thumbs.db
 .idea/
 .vscode/
 ~$*.docx
+
+# Local PostgreSQL data (scripts/local-dev.js)
+.local-postgres/

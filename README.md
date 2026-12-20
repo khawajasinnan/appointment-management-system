@@ -103,7 +103,25 @@ cd ..
 node scripts/local-dev.js
 ```
 
-Open **http://localhost:8080**. Press Ctrl+C to stop. The database is in memory, so data resets when you stop it.
+Open **http://localhost:8080**. Press Ctrl+C to stop.
+
+This starts all three tiers:
+
+| Tier | What runs | Where |
+|---|---|---|
+| Data | A real **PostgreSQL 16** server (official binaries, through the `embedded-postgres` package) | `localhost:5433`, data kept in `.local-postgres/` so it survives restarts |
+| Application | The backend API | `localhost:5000` |
+| Presentation | The frontend, with `/api` proxied to the backend | `localhost:8080` |
+
+To start with an empty database, run `RESET_DB=true node scripts/local-dev.js` (PowerShell: `$env:RESET_DB="true"; node scripts/local-dev.js`).
+To use a PostgreSQL server you already have, set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` first.
+
+To run the backend tests against PostgreSQL (with the app running, create an `appointments_test` database first):
+
+```bash
+cd backend
+DB_HOST=localhost DB_PORT=5433 DB_USER=appointment DB_PASSWORD=appointment DB_NAME=appointments_test npm test
+```
 
 ### 4b. Command-line Docker without Docker Desktop (WSL 2 + Docker Engine)
 
@@ -149,7 +167,7 @@ cd backend && npm install && npm run dev     # API on http://localhost:5000
 
 ## 5. Tests
 
-**Backend unit and API tests** (Jest + Supertest, in-memory PostgreSQL): 32 tests, about 90% line coverage.
+**Backend unit and API tests** (Jest + Supertest): 32 tests, about 90% line coverage. They run against a real PostgreSQL 16 server in CI (Jenkins and GitHub Actions start a `postgres:16-alpine` container). If `DB_HOST` is not set, they fall back to an in-memory PostgreSQL emulator.
 
 ```bash
 cd backend
