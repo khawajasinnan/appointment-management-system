@@ -135,8 +135,16 @@ jobs:
           for name in appointment-backend appointment-frontend; do
             img="$DOCKERHUB_USER/$name:$IMAGE_TAG"
             trivy image --no-progress --severity HIGH,CRITICAL --format table -o "reports/trivy-$name.txt" "$img"
-            trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 "$img"
+            # Gate: fixable CRITICAL vulnerabilities fail the build (listed as annotations)
+            if ! trivy image --no-progress --severity CRITICAL --ignore-unfixed --exit-code 1 \
+                 --format json -o "reports/trivy-$name-critical.json" "$img"; then
+              summary=$(jq -r '[.Results[]? | .Target as $t | .Vulnerabilities[]? | "\(.VulnerabilityID) \(.PkgName) \(.InstalledVersion) -> \(.FixedVersion) (\($t))"] | join(" | ")' \
+                        "reports/trivy-$name-critical.json" 2>/dev/null)
+              echo "::error title=Trivy CRITICAL in $name::${summary:-trivy failed, see log}"
+              failed=1
+            fi
           done
+          exit "${failed:-0}"
 
       - name: Trivy config & secret scan
         run: |
