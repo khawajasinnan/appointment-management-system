@@ -1,8 +1,13 @@
 // CI/CD pipeline for the Appointment Management System.
 // Runs on every branch (multibranch job created by Ansible + JCasC):
 //   checkout -> unit tests -> SonarQube -> build images -> Trivy -> UI tests
-//   -> (main only) push to Docker Hub -> deploy to EC2 -> smoke test
+//   -> (main only) push to Docker Hub -> deploy -> smoke test
 // Any failing stage stops the pipeline.
+// The same file runs on two Jenkins servers:
+//   * AWS (infra/ansible): deploys to the EC2 application server.
+//   * Local (ci/docker-compose.yml, Windows + Docker Desktop): DEPLOY_TARGET=local
+//     deploys to a staging Docker engine (http://localhost:8090), and pushes to
+//     Docker Hub only when ENABLE_PUSH=true (a Docker Hub token was given).
 pipeline {
   agent any
 
@@ -133,7 +138,12 @@ pipeline {
     }
 
     stage('Push images') {
-      when { branch 'main' }
+      when {
+        allOf {
+          branch 'main'
+          expression { env.ENABLE_PUSH != 'false' }
+        }
+      }
       steps {
         withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_TOKEN')]) {
           sh '''
@@ -148,7 +158,12 @@ pipeline {
     }
 
     stage('Deploy to AWS EC2') {
-      when { branch 'main' }
+      when {
+        allOf {
+          branch 'main'
+          expression { (env.DEPLOY_TARGET ?: 'aws') == 'aws' }
+        }
+      }
       steps {
         sshagent(credentials: ['app-server-ssh']) {
           sh 'ssh -o StrictHostKeyChecking=no ubuntu@"$APP_SERVER_IP" "/opt/appointment/deploy.sh $IMAGE_TAG"'
@@ -156,11 +171,35 @@ pipeline {
       }
     }
 
+    stage('Deploy to local staging') {
+      when {
+        allOf {
+          branch 'main'
+          environment name: 'DEPLOY_TARGET', value: 'local'
+        }
+      }
+      steps {
+        // Same images that passed the tests and scans, run as a long-lived "staging" project.
+        sh '''
+          FRONTEND_PORT=8090 BACKEND_PORT=5090 APP_NETWORK=staging-net \
+            docker compose -p staging up -d --no-build --wait --wait-timeout 180
+          docker compose -p staging ps
+        '''
+      }
+    }
+
     stage('Smoke test') {
       when { branch 'main' }
       steps {
-        sh 'curl -fsk --retry 10 --retry-delay 5 --retry-all-errors "https://$APP_SERVER_IP/api/health"'
-        echo "Deployed: https://${env.APP_PUBLIC_IP}"
+        script {
+          if ((env.DEPLOY_TARGET ?: 'aws') == 'local') {
+            sh 'curl -fs --retry 10 --retry-delay 3 --retry-all-errors "$STAGING_URL/api/health"'
+            echo 'Deployed: http://localhost:8090'
+          } else {
+            sh 'curl -fsk --retry 10 --retry-delay 5 --retry-all-errors "https://$APP_SERVER_IP/api/health"'
+            echo "Deployed: https://${env.APP_PUBLIC_IP}"
+          }
+        }
       }
     }
   }

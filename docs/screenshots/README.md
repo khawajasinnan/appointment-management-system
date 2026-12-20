@@ -15,10 +15,10 @@ Save the screenshots in this folder with these names. The command that produces 
 | 9 | `09-terraform-apply.png` | Terraform apply output | `./scripts/aws-up.sh` |
 | 10 | `10-aws-ec2.png` | The 3 EC2 instances | AWS console → EC2 → Instances |
 | 11 | `11-ansible-recap.png` | Ansible PLAY RECAP with no failures | `ansible-playbook site.yml` |
-| 12 | `12-jenkins-pipeline.png` | Jenkins stage view (all green) | Jenkins → Appointment System CI/CD → main |
+| 12 | `12-jenkins-pipeline.png` | Jenkins stage view (all green) | Jenkins → Appointment System CI/CD → main (AWS, or local http://localhost:8081 from `scripts\windows\ci-local.ps1`) |
 | 13 | `13-github-actions.png` | GitHub Actions run | GitHub → Actions |
 | 14 | `14-test-results.png` | JUnit results (unit + UI tests) | Jenkins "Test Result" / Actions "UI tests" check |
-| 15 | `15-sonarqube.png` | SonarQube project with Quality Gate passed | http://JENKINS_IP:9000 |
+| 15 | `15-sonarqube.png` | SonarQube project with Quality Gate passed | http://JENKINS_IP:9000 or local http://localhost:9000 |
 | 16 | `16-trivy-report.png` | Trivy report | Jenkins build artifacts → `reports/trivy-*.txt` |
 | 17 | `17-pipeline-failure.png` | Pipeline stopping on a failed test or CRITICAL vulnerability | Break a test on a feature branch |
 | 18 | `18-prometheus-targets.png` | All targets UP | http://MONITORING_IP:9090/targets |

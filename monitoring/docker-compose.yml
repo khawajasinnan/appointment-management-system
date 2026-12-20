@@ -57,9 +57,10 @@ services:
     networks: [monitoring]
 
   cadvisor:
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    image: ghcr.io/google/cadvisor:0.61.1
     restart: unless-stopped
     privileged: true
+    cgroup: host        # see every container's cgroup (cgroup v2 hides them otherwise)
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro

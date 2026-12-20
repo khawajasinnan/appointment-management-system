@@ -1,0 +1,87 @@
+# Jenkins Configuration as Code for the LOCAL CI/CD stack (Windows + Docker Desktop).
+# Values like ${SONAR_TOKEN} come from ci/.env, which scripts/windows/ci-local.ps1 writes.
+# (The AWS Jenkins server uses infra/ansible/roles/jenkins/templates/casc.yaml.j2 instead.)
+jenkins:
+  systemMessage: "Appointment Management System - local CI/CD (Docker Desktop, configured as code)"
+  numExecutors: 1
+  mode: NORMAL
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: DOCKERHUB_USER
+            value: "${DOCKERHUB_USER:-local}"
+          - key: SONAR_HOST_URL
+            value: "http://sonarqube:9000"
+          # Push to Docker Hub only when a Docker Hub token was given
+          - key: ENABLE_PUSH
+            value: "${ENABLE_PUSH:-false}"
+          # "local": deploy to the staging Docker engine (http://localhost:8090) instead of AWS EC2
+          - key: DEPLOY_TARGET
+            value: "local"
+          - key: STAGING_URL
+            value: "http://docker:8090"
+
+unclassified:
+  location:
+    url: "http://localhost:8081/"
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: dockerhub-creds
+              description: Docker Hub
+              username: "${DOCKERHUB_USER:-local}"
+              password: "${DOCKERHUB_TOKEN:-none}"
+          - string:
+              scope: GLOBAL
+              id: sonar-token
+              description: SonarQube analysis token
+              secret: "${SONAR_TOKEN}"
+
+jobs:
+  - script: |
+      multibranchPipelineJob('appointment-system') {
+        displayName('Appointment System CI/CD')
+        description('Checkout from GitHub, unit tests, SonarQube, build, Trivy, UI tests, push, deploy. Deploys only from main.')
+        branchSources {
+          branchSource {
+            source {
+              git {
+                id('appointment-system-git')
+                remote('${GIT_REPO_URL:-https://github.com/khawajasinnan/appointment-management-system.git}')
+                traits {
+                  gitBranchDiscovery()
+                }
+              }
+            }
+          }
+        }
+        factory {
+          workflowBranchProjectFactory {
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers {
+          // Checks GitHub for new commits and branches every 2 minutes.
+          periodicFolderTrigger {
+            interval('2m')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+      }

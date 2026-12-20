@@ -23,7 +23,7 @@ RUN pip install -r requirements.txt \
 
 COPY . .
 # Copy Pylenium's conftest (not `pylenium init`, which overwrites pylenium.json), and let any user (Jenkins runs as non-root) write results.
-RUN chmod +x run-ui-tests.sh \
+RUN sed -i "s/\r$//" run-ui-tests.sh && chmod +x run-ui-tests.sh \
  && python -c "import os, shutil, pylenium; shutil.copy(os.path.join(os.path.dirname(pylenium.__file__), 'scripts', 'conftest.py'), 'ui/pylenium/conftest.py')" \
  && mkdir -p /results && chmod -R a+rwX /tests /results /ms-playwright
 

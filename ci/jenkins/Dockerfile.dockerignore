@@ -1,0 +1,3 @@
+*
+!infra/ansible/roles/jenkins/files/plugins.txt
+!ci/jenkins/casc.yaml

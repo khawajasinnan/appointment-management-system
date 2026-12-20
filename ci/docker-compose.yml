@@ -1,0 +1,83 @@
+# Local CI/CD stack for Windows + Docker Desktop: Jenkins, SonarQube and a
+# Docker-in-Docker engine that runs the pipeline's containers.
+# Start it with:  powershell -ExecutionPolicy Bypass -File scripts\windows\ci-local.ps1
+#   Jenkins   http://localhost:8081   (admin / JENKINS_ADMIN_PASSWORD in ci\.env)
+#   SonarQube http://localhost:9000   (admin / SONARQUBE_ADMIN_PASSWORD in ci\.env)
+#   Staging   http://localhost:8090   (the app as deployed by the pipeline from main)
+# Monitoring is NOT here: it runs in its own compose project (monitoring/),
+# so it keeps working when the pipeline fails.
+name: ci
+
+services:
+  # The Docker engine the pipeline uses. Jenkins' home volume is mounted at the
+  # same path, so "docker run -v $WORKSPACE/...:/app" finds the workspace.
+  docker:
+    image: docker:28-dind
+    restart: unless-stopped
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""        # plain TCP, reachable only inside this compose network
+    command: ["--tls=false"]
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - dind-data:/var/lib/docker
+    ports:
+      - "8090:8090"                 # the staging deployment of the app
+    networks: [ci]
+
+  jenkins:
+    build:
+      context: ..
+      dockerfile: ci/jenkins/Dockerfile
+    image: appointment-jenkins:local
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DOCKER_HOST: tcp://docker:2375
+    depends_on: [docker, sonarqube]
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    ports:
+      - "8081:8080"
+    networks: [ci]
+
+  sonarqube:
+    image: sonarqube:community
+    restart: unless-stopped
+    depends_on: [sonar-db]
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar
+      # Docker Desktop cannot raise vm.max_map_count reliably; this disables the mmap check.
+      SONAR_SEARCH_JAVAADDITIONALOPTS: "-Dnode.store.allow_mmap=false"
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+      SONAR_WEB_JAVAOPTS: "-Xmx512m"
+      SONAR_CE_JAVAOPTS: "-Xmx512m"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+    ports:
+      - "9000:9000"
+    networks: [ci]
+
+  sonar-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar
+    volumes:
+      - sonar-db-data:/var/lib/postgresql/data
+    networks: [ci]
+
+volumes:
+  jenkins-home:
+  dind-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonar-db-data:
+
+networks:
+  ci:

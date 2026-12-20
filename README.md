@@ -65,7 +65,7 @@ There is no admin panel; the project scope is kept simple.
 | 2 | Containerization | Docker, Docker Hub, AWS EC2, AWS ECS | [`backend/Dockerfile`](backend/Dockerfile), [`frontend/Dockerfile`](frontend/Dockerfile), [`docker-compose.yml`](docker-compose.yml), EC2 deployment by Ansible, optional ECS Fargate in [`infra/terraform/ecs.tf`](infra/terraform/ecs.tf) |
 | 3 | Orchestration | Kubernetes, Minikube | [`k8s/app`](k8s/app): Deployments, Services, ConfigMap, Secret, PV + PVC, HPA; demo script [`scripts/k8s-demo.sh`](scripts/k8s-demo.sh) |
 | 4 | Automation | Terraform, Ansible | [`infra/terraform`](infra/terraform): VPC, subnets, IGW, routes, security groups, key pair, 3 EC2 instances, EIPs, ECS. [`infra/ansible`](infra/ansible): 7 roles that set up everything on the servers |
-| 5 | CI/CD | Jenkins, GitHub Actions (+ GitLab CI, Bitbucket Pipelines) | [`Jenkinsfile`](Jenkinsfile) (multibranch job created automatically by Ansible + JCasC), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml), [`.gitlab-ci.yml`](.gitlab-ci.yml), [`bitbucket-pipelines.yml`](bitbucket-pipelines.yml) |
+| 5 | CI/CD | Jenkins, GitHub Actions (+ GitLab CI, Bitbucket Pipelines) | [`Jenkinsfile`](Jenkinsfile) (multibranch job created automatically by Ansible + JCasC on AWS, or locally by [`ci/`](ci) on Docker Desktop), [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml), [`.gitlab-ci.yml`](.gitlab-ci.yml), [`bitbucket-pipelines.yml`](bitbucket-pipelines.yml) |
 | 6 | Testing | Selenium, Playwright, Pylenium (+ Jest) | [`tests/ui`](tests/ui): 9 UI tests (3 per tool); [`backend/tests`](backend/tests): 32 API/unit tests |
 | 7 | Monitoring | Prometheus, Grafana (+ Alertmanager, node-exporter, cAdvisor) | [`monitoring/`](monitoring): dedicated server / compose project / `monitoring` namespace, 7 alert rules, provisioned dashboard |
 | 8 | DevSecOps | SonarQube, Trivy | Pipeline stages with the Quality Gate and `--exit-code 1` on CRITICAL issues; [`sonar-project.properties`](sonar-project.properties) |
@@ -85,6 +85,7 @@ There is no admin panel; the project scope is kept simple.
 │   ├── terraform/           AWS infrastructure as code
 │   └── ansible/             Server configuration (roles: common, docker, monitoring_agents,
 │                            sonarqube, jenkins, app, monitoring)
+├── ci/                      Local Jenkins + SonarQube + Docker-in-Docker (Docker Desktop)
 ├── scripts/                 aws-up / aws-down / k8s-deploy / k8s-demo / github-setup
 ├── docs/                    Architecture, requirements traceability, screenshot checklist
 ├── .github/                 GitHub Actions workflow, PR template
@@ -133,7 +134,8 @@ Follow the step-by-step guide: **[`docs/windows-docker-desktop-guide.md`](docs/w
 
 | Script | What it does |
 |---|---|
-| `setup-tools.ps1` | Installs Docker Desktop, kubectl, Minikube, Terraform, AWS CLI |
+| `setup-tools.ps1` | Installs Docker Desktop, Git, GitHub CLI, kubectl, Minikube, Terraform, AWS CLI, Trivy, Node.js, Python |
+| `ci-local.ps1` | Local end-to-end CI/CD: Jenkins + SonarQube + Trivy in Docker Desktop, runs the `Jenkinsfile` from GitHub |
 | `k8s-deploy.ps1` | Deploys the app and monitoring to Minikube |
 | `k8s-demo.ps1` | Kubernetes scaling and self-healing demo |
 | `aws-up.ps1` | Terraform + Ansible: builds the AWS environment |

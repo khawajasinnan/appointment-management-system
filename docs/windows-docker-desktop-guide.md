@@ -12,7 +12,7 @@ This guide runs the whole project from **PowerShell on Windows**, with **Docker 
 | Kubernetes | Minikube, using Docker Desktop as its driver |
 | Terraform, AWS CLI | Windows programs |
 | Ansible | A Docker container, because Ansible does not run natively on Windows (`scripts\windows\ansible.ps1`) |
-| Jenkins, SonarQube, Trivy | On the AWS Jenkins server; Ansible installs them |
+| Jenkins, SonarQube, Trivy | Locally: Docker Desktop (`scripts\windows\ci-local.ps1`). On AWS: the Jenkins server, installed by Ansible |
 | GitHub Actions, GitLab CI, Bitbucket Pipelines | In the cloud, on every push |
 
 ---
@@ -23,11 +23,11 @@ This guide runs the whole project from **PowerShell on Windows**, with **Docker 
 2. Go to the project folder and run the installer:
 
    ```powershell
-   cd "C:\Users\khs\Desktop\Task-Management-System(DevOps-LabFinal)"
+   cd "C:\Users\khs\Desktop\Task-Management-System"
    powershell -ExecutionPolicy Bypass -File scripts\windows\setup-tools.ps1
    ```
 
-   It uses `winget` to install Docker Desktop, kubectl, Minikube, Terraform, AWS CLI, Git and Node.js. Tools you already have are skipped.
+   It uses `winget` to install Docker Desktop, Git, GitHub CLI, kubectl, Minikube, Terraform, AWS CLI, Trivy, Node.js and Python. Tools you already have are skipped.
 3. **Restart Windows**. Docker Desktop needs this the first time.
 4. Start **Docker Desktop** from the Start menu and accept the terms. Wait until the whale icon in the taskbar says *Docker Desktop is running*.
 5. In *Settings → Resources*, give Docker at least **4 CPUs and 6 GB of memory**. Minikube and the test containers need it.
@@ -40,14 +40,25 @@ This guide runs the whole project from **PowerShell on Windows**, with **Docker 
    minikube version
    terraform version
    aws --version
+   trivy --version
+   gh --version
    ```
+
+7. **Memory for the local CI/CD stack** (Step 5b). On a PC with 8 GB of RAM, Docker gets only about 4 GB by default, and Jenkins + SonarQube + the pipeline need 5–6 GB. Give it more, then restart Docker Desktop:
+
+   ```powershell
+   Set-Content -Path "$env:USERPROFILE\.wslconfig" -Value "[wsl2]`nmemory=6GB`nswap=4GB"
+   wsl --shutdown
+   ```
+
+   Close other big programs (browsers with many tabs) while the pipeline runs. Do not run Minikube and the local CI/CD stack at the same time on 8 GB.
 
 ---
 
 ## Step 2: Run the 3-tier app with Docker (PostgreSQL included)
 
 ```powershell
-cd "C:\Users\khs\Desktop\Task-Management-System(DevOps-LabFinal)"
+cd "C:\Users\khs\Desktop\Task-Management-System"
 docker compose up -d --build --wait
 docker compose ps
 ```
@@ -157,6 +168,66 @@ kubectl get pods,svc,pvc,hpa -n appointment -o wide
 ```
 
 To stop Minikube: `minikube stop`. To delete the cluster: `minikube delete`.
+
+---
+
+## Step 5b: The end-to-end CI/CD pipeline locally (Jenkins + SonarQube + Trivy)
+
+This runs the real [`Jenkinsfile`](../Jenkinsfile) on your PC, with no AWS account needed. Everything runs in Docker Desktop ([`ci/docker-compose.yml`](../ci/docker-compose.yml)):
+
+| Container | Role |
+|---|---|
+| `jenkins` | Jenkins LTS, configured as code ([`ci/jenkins/casc.yaml`](../ci/jenkins/casc.yaml)): admin user, credentials and the multibranch job are created automatically. Docker CLI and Trivy are built in |
+| `docker` | A Docker engine just for the pipeline (Docker-in-Docker), so builds never touch your own containers |
+| `sonarqube` + `sonar-db` | SonarQube Community with PostgreSQL |
+
+Stop the app from Step 2 and Minikube first, to free memory (`docker compose down`, `minikube stop`). Then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\windows\ci-local.ps1
+```
+
+The script starts SonarQube, changes its admin password, creates an analysis token for Jenkins, builds and starts Jenkins, and starts the pipeline. The first run takes 15–25 minutes (it downloads images and builds everything).
+
+Jenkins checks out the code **from GitHub** and runs, for `main`:
+
+```
+Checkout → Backend lint & unit tests (PostgreSQL) → SonarQube analysis + Quality Gate → Build Docker images
+→ Trivy security scan → UI tests (Selenium, Playwright, Pylenium) → Push images (only with a Docker Hub token)
+→ Deploy to local staging → Smoke test
+```
+
+Every failed stage stops the pipeline. Other branches run everything up to the UI tests (no push, no deploy).
+
+| URL | Login |
+|---|---|
+| http://localhost:8081 | **Jenkins**: `admin` / `JENKINS_ADMIN_PASSWORD` in `ci\.env` |
+| http://localhost:9000 | **SonarQube**: `admin` / `SONARQUBE_ADMIN_PASSWORD` in `ci\.env` |
+| http://localhost:8090 | The app as deployed by the pipeline ("staging") |
+
+Useful commands:
+
+```powershell
+.\scripts\windows\ci-local.ps1 status    # stages and result of the last main build
+.\scripts\windows\ci-local.ps1 build     # scan GitHub again and build new commits
+.\scripts\windows\ci-local.ps1 down      # stop (keeps the data)
+.\scripts\windows\ci-local.ps1 destroy   # stop and delete everything
+```
+
+Jenkins also checks GitHub every 2 minutes, so a `git push` starts a build on its own.
+
+**Push to Docker Hub too:** put `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` in `credentials.env` (Step 6), then run `ci-local.ps1 destroy` and `ci-local.ps1` again.
+
+**Show that a failure stops the pipeline** (screenshot 17): on a new branch, break a test (for example change an expected value in `backend/tests/slots.unit.test.js`), push the branch, and watch Jenkins stop at *Backend lint & unit tests*.
+
+Trivy can also be run by hand on Windows:
+
+```powershell
+docker compose build
+trivy image --severity HIGH,CRITICAL local/appointment-backend:latest
+trivy image --severity HIGH,CRITICAL local/appointment-frontend:latest
+trivy config --severity HIGH,CRITICAL .
+```
 
 ---
 
@@ -284,4 +355,5 @@ The same pipeline is defined for GitLab (`.gitlab-ci.yml`) and Bitbucket (`bitbu
 | Minikube fails to start | Docker Desktop needs at least 4 GB of memory (Settings → Resources); then `minikube delete` and run the script again |
 | `minikube service` opens nothing | Keep that PowerShell window open; it holds the tunnel |
 | AWS Academy credentials expired | Copy the new values from *AWS Details* into `credentials.env` and run the script again |
+| `ci-local.ps1`: SonarQube never becomes ready | Docker is short of memory: see Step 1.7, then `ci-local.ps1 down` and run it again |
 | Jenkins shows no builds yet | Wait 2 minutes (branch scan), or open the job and click *Scan Multibranch Pipeline Now* |

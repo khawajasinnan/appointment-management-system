@@ -15,6 +15,7 @@ services:
     image: {{ cadvisor_image }}
     restart: unless-stopped
     privileged: true
+    cgroup: host        # see every container's cgroup (cgroup v2 hides them otherwise)
     ports:
       - "8081:8080"
     volumes:
