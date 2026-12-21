@@ -44,7 +44,9 @@ def test_book_approve_and_cancel_appointment(page):
 
     # Book: date -> slot -> reason -> submit
     page.click("#nav-book")
-    page.locator(".date-btn:not([disabled])").first.click()
+    # Not today: a slot less than 2 hours away cannot be cancelled (CANCELLATION_CUTOFF_HOURS), which
+    # made this test fail when it ran early in the morning.
+    page.locator(".date-btn:not([disabled])").nth(1).click()
     page.locator(".slot-btn:not([disabled])").first.click()
     page.fill("#reason", "Annual health check-up")
     page.click("#book-submit")
