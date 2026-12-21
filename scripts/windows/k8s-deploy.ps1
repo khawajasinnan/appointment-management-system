@@ -13,9 +13,12 @@ if ($LASTEXITCODE -ne 0) {
 }
 minikube addons enable metrics-server | Out-Null
 
-Write-Host '>> Building the images inside Minikube' -ForegroundColor Cyan
-Invoke-Checked { minikube image build -t appointment-backend:latest ./backend } 'backend image build'
-Invoke-Checked { minikube image build -t appointment-frontend:latest ./frontend } 'frontend image build'
+Write-Host '>> Building the images with Docker Desktop and loading them into Minikube' -ForegroundColor Cyan
+# ("minikube image build" cannot find the Dockerfile on Windows, and still exits with 0.)
+foreach ($tier in 'backend', 'frontend') {
+    Invoke-Checked { docker build -t "appointment-${tier}:latest" $tier } "$tier image build"
+    Invoke-Checked { minikube image load "appointment-${tier}:latest" --overwrite=true } "$tier image load"
+}
 
 Write-Host '>> Deploying the application' -ForegroundColor Cyan
 Invoke-Checked { kubectl apply -k k8s/app } 'kubectl apply app'

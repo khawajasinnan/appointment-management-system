@@ -28,6 +28,8 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        runAsUser: 1000    # the image's "node" user; a numeric id lets Kubernetes verify non-root
+        runAsGroup: 1000
       containers:
         - name: backend
           image: appointment-backend:latest
