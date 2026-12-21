@@ -35,9 +35,9 @@ variable "app_instance_type" {
 }
 
 variable "jenkins_instance_type" {
-  description = "EC2 type of the CI/CD server (Jenkins + SonarQube need at least 4 GB RAM)"
+  description = "EC2 type of the CI/CD server (Jenkins + SonarQube need at least 4 GB RAM; m7i-flex.large has 8 GB and is Free Tier eligible on new accounts)"
   type        = string
-  default     = "t3.large"
+  default     = "m7i-flex.large"
 }
 
 variable "monitoring_instance_type" {

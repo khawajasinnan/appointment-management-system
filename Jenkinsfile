@@ -72,12 +72,15 @@ pipeline {
       steps {
         withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
           // sonar.qualitygate.wait=true makes the scanner fail when the Quality Gate fails.
+          // The image keeps its working directory in /tmp/.scannerwork, owned by its own user (uid 1000); the
+          // Jenkins user on EC2 has another uid, so the scanner works inside the workspace instead.
           sh '''
             docker run --rm --network host -u "$(id -u):$(id -g)" \
               -e SONAR_HOST_URL="$SONAR_HOST_URL" -e SONAR_TOKEN="$SONAR_TOKEN" \
               -e SONAR_USER_HOME=/usr/src/.sonar \
               -v "$WORKSPACE:/usr/src" sonarsource/sonar-scanner-cli \
               -Dsonar.projectVersion="$IMAGE_TAG" \
+              -Dsonar.working.directory=/usr/src/.scannerwork \
               -Dsonar.qualitygate.wait=true \
               -Dsonar.qualitygate.timeout=300
           '''

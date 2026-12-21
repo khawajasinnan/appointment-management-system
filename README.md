@@ -284,7 +284,7 @@ No server is set up by hand. Terraform creates the infrastructure and generates 
 | Server | Type | Runs |
 |---|---|---|
 | `app-server` | t3.small | Frontend + backend + PostgreSQL in Docker, HTTPS, node-exporter, cAdvisor |
-| `jenkins-server` | t3.large | Jenkins (configured as code), SonarQube + its PostgreSQL, Trivy, Docker |
+| `jenkins-server` | m7i-flex.large | Jenkins (configured as code), SonarQube + its PostgreSQL, Trivy, Docker |
 | `monitoring-server` | t3.small | Prometheus, Alertmanager, Grafana, node-exporter, cAdvisor |
 
 The servers sit in a VPC with 2 public subnets, an internet gateway, a route table and Elastic IPs. Each server has its own least-privilege security group. An optional **ECS Fargate** service is created with `-var enable_ecs=true`.
